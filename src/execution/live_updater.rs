@@ -105,13 +105,24 @@ impl SourceUpdateTask {
 
         let import_op = &self.plan.import_ops[source_idx];
 
-        let report_stats = |stats: &stats::UpdateStats, kind: &str| {
+        let report_stats = |stats: &stats::UpdateStats, kind: &str, expected_interval: Option<tokio::time::Duration>, delay: Option<tokio::time::Duration>,| {
             self.source_update_stats.merge(stats);
-            if self.options.print_stats {
-                println!(
-                    "{}.{} ({kind}): {}",
-                    self.flow.flow_instance.name, import_op.name, stats
-                );
+        if self.options.print_stats {
+        if let Some(expected_interval)  = expected_interval {
+        if let Some(delay) = delay {
+        if delay > expected_interval {
+        warn!(
+        "Configured interval: {:?}; executed with delay: {:?}, slower than expected frequency",
+        expected_interval, delay
+    );
+    }
+    }
+    }
+        
+        println!(
+            "{}.{} ({kind}): {}",
+            self.flow.flow_instance.name, import_op.name, stats
+        );
             } else {
                 trace!(
                     "{}.{} ({kind}): {}",
@@ -219,8 +230,9 @@ impl SourceUpdateTask {
                             interval.tick().await;
                             let curr_change_stream_stats = change_stream_stats.as_ref().clone();
                             let delta = curr_change_stream_stats.delta(&last_change_stream_stats);
+                            let interval = interval.period(); 
                             if delta.has_any_change() {
-                                report_stats(&delta, "change stream");
+                                report_stats(&delta, "change stream", Some(interval), None, );
                                 last_change_stream_stats = curr_change_stream_stats;
                             }
                         }
@@ -243,7 +255,7 @@ impl SourceUpdateTask {
                         update.source_updates_num[source_idx] += 1;
                     });
                 }
-                report_stats(&update_stats, "batch update");
+                report_stats(&update_stats, "batch update", None, None);
 
                 if let (true, Some(refresh_interval)) =
                     (live_mode, import_op.refresh_options.refresh_interval)
@@ -256,12 +268,13 @@ impl SourceUpdateTask {
 
                         let update_stats = Arc::new(stats::UpdateStats::default());
                         source_context.update(&pool, &update_stats).await?;
+                        let interval = interval.period();    
                         if update_stats.has_any_change() {
                             status_tx.send_modify(|update| {
                                 update.source_updates_num[source_idx] += 1;
                             });
                         }
-                        report_stats(&update_stats, "interval refresh");
+                        report_stats(&update_stats, "interval refresh", Some(interval), None);
                     }
                 }
                 Ok(())
