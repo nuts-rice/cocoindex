@@ -17,6 +17,7 @@ use std::ops::Bound;
 #[derive(Debug, Deserialize)]
 pub struct Spec {
     database: Option<spec::AuthEntryReference<DatabaseConnectionSpec>>,
+    schema: Option<String>,
     table_name: Option<String>,
 }
 const BIND_LIMIT: usize = 65535;
@@ -503,6 +504,10 @@ impl SetupStatus {
     }
 }
 
+fn to_qualified_name(table_name: &str, schema: &str) -> String {
+    format!("{}.{}", schema, table_name)
+}
+
 fn to_vector_similarity_metric_sql(metric: VectorSimilarityMetric) -> &'static str {
     match metric {
         VectorSimilarityMetric::CosineSimilarity => "vector_cosine_ops",
@@ -675,15 +680,20 @@ impl StorageFactoryBase for Factory {
         let data_coll_output = data_collections
             .into_iter()
             .map(|d| {
+                
+               
                 let table_id = TableId {
                     database: d.spec.database.clone(),
                     table_name: d.spec.table_name.unwrap_or_else(|| {
-                        utils::db::sanitize_identifier(&format!(
-                            "{}__{}",
-                            context.flow_instance_name, d.name
-                        ))
-                    }),
+                     utils::db::sanitize_identifier(&format!(
+                        "{}__{}",
+                context.flow_instance_name, d.name
+                     ))
+        }),
                 };
+               
+
+
                 let setup_state = SetupState::new(
                     &table_id,
                     &d.key_fields_schema,
@@ -739,6 +749,7 @@ impl StorageFactoryBase for Factory {
         Ok(format!("Postgres table {}", key.table_name))
     }
 
+
     async fn apply_mutation(
         &self,
         mutations: Vec<ExportTargetMutationWithContext<'async_trait, ExportContext>>,
@@ -789,3 +800,4 @@ impl StorageFactoryBase for Factory {
         Ok(())
     }
 }
+

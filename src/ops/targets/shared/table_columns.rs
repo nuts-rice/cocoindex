@@ -37,10 +37,20 @@ impl<T> TableUpsertionAction<T> {
     }
 }
 
+#[derive(Debug, )]
+pub enum TableSchemaAction<T: Serialize + DeserializeOwned> {
+    Create (TableColumnsSchema<T>),
+    Update {
+        columns_to_delete: IndexSet<String>,
+        columns_to_upsert: IndexMap<String, T>,
+    },
+} 
+
 #[derive(Debug)]
-pub struct TableMainSetupAction<T> {
+pub struct TableMainSetupAction<T: Eq + Serialize + DeserializeOwned> {
     pub drop_existing: bool,
     pub table_upsertion: Option<TableUpsertionAction<T>>,
+    pub table_schema_action: Option<TableSchemaAction<T>>,
 }
 
 impl<T: Eq + Serialize + DeserializeOwned> TableMainSetupAction<T> {
@@ -62,6 +72,7 @@ impl<T: Eq + Serialize + DeserializeOwned> TableMainSetupAction<T> {
             return Self {
                 drop_existing: existing_may_exists,
                 table_upsertion: None,
+                table_schema_action: None,
             };
         };
 
@@ -98,9 +109,33 @@ impl<T: Eq + Serialize + DeserializeOwned> TableMainSetupAction<T> {
             }
         };
 
+        let table_schema_action = if existing.always_exists() && !drop_existing {
+            Some(TableSchemaAction::Update {
+                columns_to_delete: possible_existing_cols
+                    .iter()
+                    .flat_map(|v| v.value_columns.keys())
+                    .filter(|column_name| !desired_cols.value_columns.contains_key(*column_name))
+                    .cloned()
+                    .collect(),
+                columns_to_upsert: desired_cols
+                    .value_columns
+                    .iter()
+                    .filter(|(column_name, schema)| {
+                        !possible_existing_cols
+                            .iter()
+                            .all(|v| v.value_columns.get(*column_name) == Some(schema))
+                    })
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect(),
+            })
+        } else {
+            None
+        };
+
         Self {
             drop_existing,
             table_upsertion: Some(table_upsertion).filter(|action| !action.is_empty()),
+            table_schema_action: table_schema_action,
         }
     }
 
